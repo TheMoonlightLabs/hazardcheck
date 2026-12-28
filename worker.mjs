@@ -244,8 +244,24 @@ export async function handleFeed(url, fetcher = fetchJsonWithTimeout) {
   });
 }
 
+export async function handleCompare(url, fetcher = fetchJsonWithTimeout) {
+  const raw = (url.searchParams.get('q') || '').trim();
+  const queries = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  if (queries.length < 2 || queries.length > 4) {
+    return jsonResponse({ ok: false, error: 'Provide 2 to 4 comma-separated locations via ?q=City1,City2' }, 400);
+  }
+  const results = await Promise.all(
+    queries.map(async (q) => {
+      const res = await handleBriefing(new URL(`${url.origin}/api/briefing?q=${encodeURIComponent(q)}`), fetcher);
+      const body = await res.json();
+      return { query: q, status: res.status, ...body };
+    })
+  );
+  return jsonResponse({ ok: true, count: results.length, comparisons: results });
+}
+
 const SKILL_MD = `# HazardCheck — Verifiable 30-Second Civic Hazard Briefing
-Version: 0.1.0
+Version: 0.4.0
 
 ## What It Does
 Fuses live NWS severe weather alerts (\`api.weather.gov\`) and Open-Meteo weather + air quality telemetry into a deterministic Go/No-Go hazard briefing (**Commute**, **Outdoor Work**, **Air Quality**) with clickable primary-source provenance.
@@ -253,6 +269,7 @@ Fuses live NWS severe weather alerts (\`api.weather.gov\`) and Open-Meteo weathe
 ## Endpoints
 - \`GET /api/briefing?q=<city|zip>\` — Lookup by city name or US ZIP code
 - \`GET /api/briefing?lat=<lat>&lon=<lon>\` — Lookup by coordinates
+- \`GET /api/compare?q=City1,City2\` — Side-by-side Go/No-Go comparison for 2 to 4 cities
 - \`GET /openapi.json\` — OpenAPI 3.0 specification
 - \`GET /llms.txt\` — Concise LLM index
 - \`GET /health\` — Service health check
@@ -468,10 +485,13 @@ export default {
       });
     }
     if (url.pathname === '/health') {
-      return jsonResponse({ ok: true, service: 'hazardcheck', version: '0.2.0' });
+      return jsonResponse({ ok: true, service: 'hazardcheck', version: '0.4.0' });
     }
     if (url.pathname === '/api/briefing') {
       return handleBriefing(url);
+    }
+    if (url.pathname === '/api/compare') {
+      return handleCompare(url);
     }
     if (url.pathname === '/feed.xml') {
       return handleFeed(url);
