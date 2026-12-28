@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { computeVerdicts, handleBriefing } from './worker.mjs';
+import worker, { computeVerdicts, handleBriefing, handleFeed } from './worker.mjs';
 
 test('computeVerdicts returns SAFE for benign conditions', () => {
   const v = computeVerdicts({
@@ -36,4 +36,19 @@ test('GET /unknown returns 404 JSON', async () => {
   assert.equal(res.status, 404);
   const body = await res.json();
   assert.equal(body.ok, false);
+});
+
+test('GET /feed.xml returns valid RSS 2.0 XML with mocked fetcher', async () => {
+  const mockFetcher = async (u) => {
+    if (u.includes('geocoding-api')) return { results: [{ name: 'Miami', admin1: 'Florida', country_code: 'US', latitude: 25.77, longitude: -80.19 }] };
+    if (u.includes('api.open-meteo.com')) return { current: { temperature_2m: 25, wind_speed_10m: 10, wind_gusts_10m: 18, precipitation: 0 }, hourly: { wind_gusts_10m: [20], precipitation: [0] } };
+    if (u.includes('air-quality-api')) return { current: { us_aqi: 30, pm2_5: 6 } };
+    return { features: [] };
+  };
+  const res = await handleFeed(new URL('https://app-hazardcheck.sorcora.com/feed.xml?q=Miami'), mockFetcher);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /application\/rss\+xml/);
+  const xml = await res.text();
+  assert.match(xml, /<rss version="2\.0">/);
+  assert.match(xml, /Miami, Florida, US/);
 });
