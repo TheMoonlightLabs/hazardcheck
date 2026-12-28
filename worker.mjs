@@ -207,6 +207,43 @@ export async function handleBriefing(url, fetcher = fetchJsonWithTimeout) {
   });
 }
 
+function escapeXml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
+}
+
+export async function handleFeed(url, fetcher = fetchJsonWithTimeout) {
+  const q = (url.searchParams.get('q') || 'San Francisco').trim();
+  const briefingRes = await handleBriefing(new URL(`${url.origin}/api/briefing?q=${encodeURIComponent(q)}`), fetcher);
+  if (!briefingRes.ok) {
+    return briefingRes;
+  }
+  const d = await briefingRes.json();
+  const nowRfc = new Date().toUTCString();
+  const itemTitle = `${d.location.name}: Commute ${d.verdicts.commute.status} | Outdoor ${d.verdicts.outdoor_work.status} | AQI ${d.verdicts.air_quality.status}`;
+  const link = `${url.origin}/check?q=${encodeURIComponent(q)}`;
+  const desc = `Temp: ${d.current.temperature_c ?? '—'}°C, Gusts: ${d.current.wind_gusts_kmh ?? '—'} km/h, US AQI: ${d.current.us_aqi ?? '—'}, NWS Alerts: ${d.nws_alerts.length}. ${d.verdicts.commute.reason}`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>HazardCheck Live Briefing — ${escapeXml(d.location.name)}</title>
+    <link>${escapeXml(link)}</link>
+    <description>Verifiable 30-second Go/No-Go civic hazard briefing from live NWS &amp; Open-Meteo APIs.</description>
+    <lastBuildDate>${nowRfc}</lastBuildDate>
+    <item>
+      <title>${escapeXml(itemTitle)}</title>
+      <link>${escapeXml(link)}</link>
+      <guid isPermaLink="false">${escapeXml(d.location.name)}-${new Date().toISOString().slice(0, 13)}</guid>
+      <pubDate>${nowRfc}</pubDate>
+      <description>${escapeXml(desc)}</description>
+    </item>
+  </channel>
+</rss>`;
+  return new Response(xml, {
+    status: 200,
+    headers: { 'content-type': 'application/rss+xml; charset=utf-8', 'cache-control': 'no-store' },
+  });
+}
+
 const SKILL_MD = `# HazardCheck — Verifiable 30-Second Civic Hazard Briefing
 Version: 0.1.0
 
@@ -435,6 +472,9 @@ export default {
     }
     if (url.pathname === '/api/briefing') {
       return handleBriefing(url);
+    }
+    if (url.pathname === '/feed.xml') {
+      return handleFeed(url);
     }
     if (url.pathname === '/openapi.json') {
       return jsonResponse(OPENAPI_JSON);
